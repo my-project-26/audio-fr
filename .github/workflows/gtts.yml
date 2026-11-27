@@ -1,0 +1,49 @@
+name: Google-Stimmen aufnehmen (Französisch)
+# Nimmt alle französischen Wörter und Beispielsätze mit Google-Stimmen (Chirp 3 HD) auf.
+# Ergebnis: fr-<stimme>/ (achernar = Frau, charon = Mann). Werkzeuge aus my-project-26/sprachen.
+on:
+  workflow_dispatch:
+    inputs:
+      voices:
+        description: "Google-Stimmen, z. B. Achernar Charon"
+        default: "Achernar Charon"
+      slow:
+        description: "Langsam gesprochene Fassung (Ordner …-slow)"
+        default: "no"
+permissions:
+  contents: write
+concurrency:
+  group: gtts
+  cancel-in-progress: false
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: my-project-26/sprachen
+          path: .src
+          sparse-checkout: |
+            js
+            tools
+      - run: sudo apt-get -qq update && sudo apt-get -qq install -y ffmpeg
+      - name: Aufnehmen
+        env:
+          GOOGLE_TTS_KEY: ${{ secrets.GOOGLE_TTS_KEY }}
+          GTTS_USAGE: gtts-usage.json
+          GTTS_CAP: "900000"
+          GTTS_THREADS: "4"
+        run: |
+          git config user.name "wortwerk-bot"; git config user.email "actions@users.noreply.github.com"
+          echo ".src/" > .git/info/exclude
+          for v in ${{ inputs.voices || 'Achernar Charon' }}; do
+            D=$(echo $v | tr '[:upper:]' '[:lower:]')
+            if [ "${{ inputs.slow }}" = "yes" ]; then D=$D-slow; export GTTS_RATE=0.72; fi
+            for pass in 1 2; do python3 .src/tools/gtts.py run $v fr fr-$D; done
+            python3 .src/tools/write-index.py . fr
+            git add fr-$D fr-*/index.json gtts-usage.json
+            git commit -q -m "Google-Stimme $D (fr)" || true
+            for i in 1 2 3 4 5 6; do git pull -q --rebase -X theirs origin main && git push -q origin HEAD:main && break; sleep 10; done
+          done
